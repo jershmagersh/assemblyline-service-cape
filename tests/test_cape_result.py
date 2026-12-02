@@ -619,6 +619,28 @@ class TestCapeResult:
             if len(al_result.subsections) > 0 or buffers_section is not None:
                 assert check_section_equality(al_result.subsections[0], buffers_section)
 
+    @pytest.mark.parametrize("request_headers", ["", "X-Request: request-value\r\n"])
+    def test_process_http_calls_preserves_response_header_values(self, request_headers):
+        flow = {
+            "host": "203.0.113.10",
+            "port": 80,
+            "uri": "http://203.0.113.10/",
+            "method": "GET",
+            "data": f"GET / HTTP/1.1\r\n{request_headers}\r\n",
+            "response": "HTTP/1.1 200 OK\r\nX-Response: response-value\r\nX-Other: other-value\r\n\r\n",
+        }
+
+        calls = _process_http_calls(
+            {"http": [flow]}, None, None, [], {}, {"match": {}, "regex": {}}, False, []
+        )
+
+        assert len(calls) == 1
+        expected = {"XResponse": "response-value", "XOther": "other-value"}
+        if request_headers:
+            expected["XRequest"] = "request-value"
+        assert calls[0]["Non_standard_request_headers"] == expected
+        assert calls[0]["response_headers"]["XResponse"] == "response-value"
+
     def test_process_cape(self, loaded_samples):
         for sample in loaded_samples:
             result = Result()
@@ -664,6 +686,25 @@ class TestCapeResult:
         assert config_section.heuristic.signatures['Emotet.c2: ["one.example"]'] == 1
         assert config_section.heuristic.signatures["Emotet.campaign: alpha"] == 1
         assert config_section.heuristic.signatures["Qakbot.botnet: foo"] == 1
+
+    @pytest.mark.parametrize("raw_key", ["raw", "Raw", "RAW"])
+    def test_process_cape_excludes_raw_config(self, raw_key):
+        al_result = ResultSection("Parent")
+        cape = {
+            "configs": [{"Emotet": {"campaign": "alpha", raw_key: {"campaign": "alpha"}}}]
+        }
+
+        process_cape(cape, al_result)
+
+        config_section = al_result.subsections[0]
+        assert json.loads(config_section.body) == [
+            {"config_name": "Emotet", "type": "campaign", "config_value": "alpha"},
+        ]
+        assert set(config_section.heuristic.signatures) == {
+            "config_extracted.Emotet",
+            "Emotet.campaign: alpha",
+        }
+        assert config_section.tags["attribution.family"] == ["Emotet"]
 
     def test_process_yara_hits(self):
         al_result = ResultSection("Parent")

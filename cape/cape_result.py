@@ -2150,14 +2150,12 @@ def _process_http_calls(
                             if sus_language.lower() in header_value.lower():
                                 flagged_language = header_value
                     else:
-                        http_call["Non_standard_request_headers"] = {}
-                        http_call["Non_standard_request_headers"][header] = header_value
-                for header,_ in response_headers.items():
+                        http_call.setdefault("Non_standard_request_headers", {})[header] = header_value
+                for header, header_value in response_headers.items():
                     if header in STANDARD_HTTP_HEADERS:
                         response_headers[header] = header.replace("-", "")
                     else:
-                        http_call["Non_standard_request_headers"] = {}
-                        http_call["Non_standard_request_headers"][header] = header_value
+                        http_call.setdefault("Non_standard_request_headers", {})[header] = header_value
 
                 destination_ip = _get_destination_ip(http_call, dns_servers)
                 if not destination_ip:
@@ -2512,6 +2510,9 @@ def process_cape(cape: Dict[str, Any], parent_result_section: ResultSection) -> 
                     scored_configs.add(config_name)
 
                 for key, value in config_values.items():
+                    # CAPE's raw dictionary duplicates the extracted configuration fields.
+                    if key.lower() == "raw":
+                        continue
                     config_item = _format_config_signature_id(config_name, key, value)
                     configs_sec.add_row(TableRow(config_name=config_name, type=key, config_value=value))
                     malware_heur.add_signature_id(config_item, 0)
